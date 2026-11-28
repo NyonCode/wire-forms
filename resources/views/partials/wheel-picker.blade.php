@@ -24,7 +24,7 @@
     // writes the fresh `$wire.entangle` placeholder into the bound property —
     // and from there to the server as the field's value. A key that changes
     // with the bounds makes a changed wheel a new element instead.
-    $wheelKey = md5((string) json_encode([$field->getMinDate(), $field->getMaxDate(), $field->getDisabledDates(), $wheelSlots]));
+    $wheelKey = md5((string) json_encode([$field->getMinDate(), $field->getMaxDate(), $field->getDisabledDates(), $wheelSlots, $field->getMinTime(), $field->getMaxTime()]));
 @endphp
 <div
     wire:key="wheel-{{ $field->getStatePath() }}-{{ $wheelKey }}"
@@ -38,7 +38,13 @@
         min: @js($mode === 'time' ? null : $field->getMinDate()),
         max: @js($mode === 'time' ? null : $field->getMaxDate()),
         disabledDates: @js($mode === 'time' ? [] : $field->getDisabledDates()),
+        {{-- The daily window (minTime/maxTime). A time's slots already sit inside
+             it; a datetime's clock is built from the whole day, so it is cut
+             down to the window in the browser. --}}
+        minTime: @js($field->getMinTime()),
+        maxTime: @js($field->getMaxTime()),
         hasSeconds: @js($field->hasSeconds()),
+        displayFormat: @js($field->getDisplayFormat()),
         labels: @js([
             'hours' => __('wire-forms::fields.wheel.hours'),
             'minutes' => __('wire-forms::fields.wheel.minutes'),
@@ -80,7 +86,7 @@
                 x-cloak
                 x-transition.opacity.duration.150ms
                 @click="cancel()"
-                class="fixed inset-0 z-50 bg-gray-500/60 dark:bg-gray-900/70"
+                class="{{ MobileSheet::BACKDROP }}"
             ></div>
 
             <div
@@ -98,7 +104,7 @@
                 x-transition:leave="transition ease-in duration-150"
                 x-transition:leave-start="translate-y-0"
                 x-transition:leave-end="translate-y-full motion-reduce:translate-y-0"
-                class="fixed border inset-x-0 bottom-0 z-50 rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl dark:bg-gray-800"
+                class="fixed inset-x-0 bottom-0 z-50 pb-[env(safe-area-inset-bottom)] {{ MobileSheet::SURFACE }}"
                 data-testid="{{ $testId }}-sheet"
                 style="display: none;"
             >
