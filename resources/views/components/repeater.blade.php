@@ -165,7 +165,7 @@
                                 type="button"
                                 wire:click="removeRepeaterItem('{{ $statePath }}', {{ $index }})" data-testid="form-repeater-{{ $statePath }}-remove-{{ $index }}"
                                 aria-label="{{ __('Remove') }}"
-                                class="p-1 text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
+                                class="p-1 {{ \NyonCode\WireCore\Foundation\View\Palette::getDestructiveIconClasses() }}"
                             >
                                 {!! icon('trash', 'w-4 h-4') !!}
                             </button>
@@ -194,7 +194,7 @@
              rendered an add button over blank space and left the user to infer
              the list was empty rather than broken. --}}
         <p data-testid="form-repeater-{{ $statePath }}-empty" class="rounded-lg border border-dashed border-gray-200 px-3 py-4 text-center text-sm text-gray-500 dark:border-gray-600 dark:text-gray-400">
-            {{ $field->getEmptyLabel() }}
+            {{ $field->getEmptyStateHeading() }}
         </p>
     @endif
 

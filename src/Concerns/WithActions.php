@@ -10,8 +10,10 @@ use NyonCode\WireCore\Actions\Action;
 use NyonCode\WireCore\Actions\Concerns\InteractsWithActions;
 use NyonCode\WireCore\Actions\Concerns\InteractsWithHalt;
 use NyonCode\WireCore\Actions\Support\ModalIslandHook;
+use NyonCode\WireCore\Foundation\Support\StateSeal;
 use NyonCode\WireCore\Notifications\Concerns\InteractsWithNotifications;
 use NyonCode\WireForms\Forms\Form;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Public host trait that lets any Livewire component declare and fully run
@@ -149,11 +151,11 @@ trait WithActions
     /**
      * Resolve a declared action by name. Override for lazy/large registries.
      */
-    protected function resolveAction(string $name): ?Action
+    protected function resolveAction(string $name, ?Model $record = null): ?Action
     {
         foreach ($this->actions() as $action) {
             if ($action instanceof Action) {
-                $found = $this->matchRegisteredAction($action, $name);
+                $found = $this->matchRegisteredAction($action, $name, $record);
 
                 if ($found instanceof Action) {
                     return $found;
@@ -190,9 +192,10 @@ trait WithActions
      * @param  array<string, mixed>  $arguments
      */
     #[On('wire-palette-action')]
-    public function mountPaletteAction(string $name, array $arguments = []): void
+    /** @return Response|null */
+    public function mountPaletteAction(string $name, array $arguments = [])
     {
-        $this->mountAction($name, $this->hydratePaletteArguments($arguments));
+        return $this->mountAction($name, $this->hydratePaletteArguments($arguments));
     }
 
     /**
@@ -260,27 +263,32 @@ trait WithActions
         return null;
     }
 
-    public function mountAction(string $name, array $arguments = []): void
+    /**
+     * Mount an action: open its modal, or run it at once when it has none — in
+     * which case a file its callback returned comes back for Livewire to send.
+     *
+     * @param  array<string, mixed>  $arguments
+     * @return Response|null
+     */
+    public function mountAction(string $name, array $arguments = [])
     {
-        $action = $this->resolveAction($name);
-
         $record = $arguments['record'] ?? null;
         $record = $record instanceof Model ? $record : null;
 
+        $action = $this->resolveAction($name, $record);
+
         if ($action === null || ! $action->canExecute($record) || $action->isDisabled($record)) {
-            return;
+            return null;
         }
 
         if (! $action->hasModal()) {
-            $this->runStandaloneAction($action, $record, [], $arguments);
-
-            return;
+            return $this->runStandaloneAction($action, $record, [], $arguments);
         }
 
         // Stack a new live frame on top instead of replacing the current modal
         // (refused only at the runaway safety depth cap).
         if (! $this->canMountAnotherActionFrame()) {
-            return;
+            return null;
         }
 
         // The record is stored as a serializable {class,key} descriptor below and
@@ -301,26 +309,31 @@ trait WithActions
 
         $this->actionModalConfigCache = $action->getModalConfig($record);
         $this->actionModalFormInstance = $this->buildModalActionFormInstance($action, $record);
+
+        return null;
     }
 
     /**
-     * Validate the active modal's form and run its callback with the form data.
+     * Validate the active modal's form and run its callback with the form data,
+     * returning a file the callback produced so Livewire sends it.
+     *
+     * @return Response|null
      */
-    public function callMountedAction(): void
+    public function callMountedAction()
     {
         [$action, $record] = $this->resolveCurrentModalAction();
 
         if ($action === null) {
             $this->unmountAction();
 
-            return;
+            return null;
         }
 
         $this->validateMountedActionForm();
 
         $stackVersionBefore = $this->actionStackVersion;
 
-        $this->runStandaloneAction(
+        $download = $this->runStandaloneAction(
             $action,
             $record instanceof Model ? $record : null,
             $this->dehydrateMountedActionFormData($this->getMountedActionFormData()),
@@ -333,6 +346,8 @@ trait WithActions
         if ($this->actionStackVersion === $stackVersionBefore) {
             $this->unmountAction();
         }
+
+        return $download;
     }
 
     /**
@@ -350,11 +365,12 @@ trait WithActions
      *
      * @param  array<string, mixed>  $data
      * @param  array<string, mixed>  $arguments
+     * @return Response|null
      */
-    protected function runStandaloneAction(Action $action, ?Model $record, array $data, array $arguments = [], bool $confirmed = false): void
+    protected function runStandaloneAction(Action $action, ?Model $record, array $data, array $arguments = [], bool $confirmed = false)
     {
         if (! $action->canExecute($record)) {
-            return;
+            return null;
         }
 
         $payload = ['data' => $data];
@@ -368,7 +384,7 @@ trait WithActions
         $this->currentActionArguments = $arguments;
 
         try {
-            $this->executeActionPipeline(
+            return $this->executeActionPipeline(
                 $action,
                 $payload,
                 $haltKey,
@@ -385,6 +401,9 @@ trait WithActions
             if (($this->mountedHalt['show'] ?? false) && ! array_key_exists('record', $this->mountedHalt)) {
                 $this->mountedHalt['record'] = $this->describeFrameRecord($record);
                 $this->mountedHalt['arguments'] = $arguments;
+
+                // The resume now reads these too, so they are sealed with the rest.
+                $this->sealHalt();
             }
         }
     }
@@ -408,16 +427,15 @@ trait WithActions
      *
      * @param  array<string, mixed>  $resume
      * @param  array<string, mixed>  $data
+     * @return Response|null
      */
-    protected function resumeHalt(array $resume, array $data): void
+    protected function resumeHalt(array $resume, array $data)
     {
         $name = $resume['actionName'] ?? null;
         $action = is_string($name) ? $this->resolveAction($name) : null;
 
         if ($action === null) {
-            $this->resumeHaltByName($resume, $data);
-
-            return;
+            return $this->resumeHaltByName($resume, $data);
         }
 
         $record = $this->resolveFrameRecord($resume['record'] ?? null);
@@ -425,9 +443,7 @@ trait WithActions
 
         // The halt's own skipBeforeOnConfirm() decides whether the action's
         // before() hooks run on this pass.
-        $this->withHaltConfirmContext((array) ($resume['context'] ?? []), function () use ($action, $record, $data, $arguments): void {
-            $this->runStandaloneAction($action, $record, $data, $arguments, confirmed: true);
-        });
+        return $this->withHaltConfirmContext((array) ($resume['context'] ?? []), fn (): ?Response => $this->runStandaloneAction($action, $record, $data, $arguments, confirmed: true));
     }
 
     /**
@@ -481,6 +497,10 @@ trait WithActions
      */
     protected function pushActionFrame(array $frame): void
     {
+        // What the frame is — its action, record and arguments — is the
+        // server's; only its form data and step are the browser's to change.
+        $frame['seal'] = StateSeal::sign($this->frameSealPayload($frame), $this->frameSealScope());
+
         $this->mountedActions[] = $frame;
         $this->actionModalOpen = true;
         $this->actionStackVersion++;
@@ -623,20 +643,45 @@ trait WithActions
             return $this->resolvedActionFrameCache[$depth];
         }
 
-        $name = $this->mountedActions[$depth]['name'] ?? null;
+        $frame = $this->mountedActions[$depth] ?? [];
+        $name = $frame['name'] ?? null;
 
-        if (! $name) {
+        // A frame whose action, record or arguments were rewritten since the
+        // server pushed it resolves to nothing — as if it named no action.
+        if (! $name || ! StateSeal::verify($frame['seal'] ?? null, $this->frameSealPayload($frame), $this->frameSealScope())) {
             return [null, null];
         }
 
-        $action = $this->resolveAction((string) $name);
+        $record = $this->resolveFrameRecord($frame['record'] ?? null);
+        $action = $this->resolveAction((string) $name, $record);
 
         if ($action === null) {
             return [null, null];
         }
 
-        return $this->resolvedActionFrameCache[$depth]
-            = [$action, $this->resolveFrameRecord($this->mountedActions[$depth]['record'] ?? null)];
+        return $this->resolvedActionFrameCache[$depth] = [$action, $record];
+    }
+
+    /**
+     * The part of a frame the server decided.
+     *
+     * @param  array<string, mixed>  $frame
+     * @return array<string, mixed>
+     */
+    private function frameSealPayload(array $frame): array
+    {
+        return [
+            'name' => $frame['name'] ?? null,
+            'record' => $frame['record'] ?? null,
+            'arguments' => $frame['arguments'] ?? [],
+            'isBulk' => $frame['isBulk'] ?? false,
+            'isHeaderAction' => $frame['isHeaderAction'] ?? false,
+        ];
+    }
+
+    private function frameSealScope(): string
+    {
+        return 'frame|'.$this->getId();
     }
 
     /**
