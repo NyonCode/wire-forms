@@ -49,6 +49,7 @@ return [
         // se předávají v Alpine konfiguraci, takže respektují jazyk aplikace.
         'link_url' => 'URL odkazu',
         'image_url' => 'URL obrázku',
+        'extensions_unavailable' => 'Editor je jen pro čtení: obsah používá rozšíření editoru, která se nenačetla, a úprava by je odstranila. Uložení ho ponechá beze změny.',
     ],
 
     // Vlastní validační hlášky MoneyInputu: částka se skrývá za oddělovači
@@ -128,5 +129,14 @@ return [
         'end' => 'Konec',
         'presets' => 'Období',
         'pick_end' => 'Vyberte konec období',
+    ],
+    // The autosave indicator (InteractsWithAutosave + wire-forms::partials.autosave).
+    'autosave' => [
+        'pending' => 'Neuložené změny',
+        'saving' => 'Ukládám…',
+        'saved' => 'Uloženo',
+        'invalid' => 'Neuloženo — zkontrolujte zvýrazněná pole',
+        'conflict' => 'Neuloženo — záznam mezitím změnil někdo jiný. Načtěte stránku znovu, uvidíte jeho verzi.',
+        'error' => 'Neuloženo — spojení selhalo. Zkusím to znovu při další změně.',
     ],
 ];

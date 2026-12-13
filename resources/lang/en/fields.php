@@ -49,6 +49,7 @@ return [
         // through the Alpine config, so they follow the app locale too.
         'link_url' => 'Link URL',
         'image_url' => 'Image URL',
+        'extensions_unavailable' => 'This editor is read-only: the content uses editor extensions that did not load, and editing it would remove them. Saving keeps it as it is.',
     ],
 
     // MoneyInput's own validation messages: the amount lives behind the
@@ -129,5 +130,14 @@ return [
         'end' => 'End',
         'presets' => 'Periods',
         'pick_end' => 'Pick the end of the period',
+    ],
+    // The autosave indicator (InteractsWithAutosave + wire-forms::partials.autosave).
+    'autosave' => [
+        'pending' => 'Unsaved changes',
+        'saving' => 'Saving…',
+        'saved' => 'Saved',
+        'invalid' => 'Not saved — check the highlighted fields',
+        'conflict' => 'Not saved — someone else changed this record. Reload to see their version.',
+        'error' => 'Not saved — the connection failed. Retrying on the next change.',
     ],
 ];
